@@ -87,6 +87,7 @@ class App:
         self._downloader = Downloader(
             on_line=self._on_download_line,
             on_done=self._on_download_done,
+            on_cancelled=self._on_download_cancelled,
         )
         self._analyzer = VideoAnalyzer(
             on_info=self._on_analysis_done,
@@ -339,8 +340,17 @@ class App:
         )
         self._btn_download.pack(side="left", padx=(0, 10))
 
-        self._btn_logs    = self._make_sec_btn(row, "logs",          self._open_logs)
-        self._btn_updates = self._make_sec_btn(row, "check_updates", self._manual_update)
+        self._btn_logs     = self._make_sec_btn(row, "logs",          self._open_logs)
+        self._btn_updates  = self._make_sec_btn(row, "check_updates", self._manual_update)
+        self._btn_cancel   = tk.Button(
+            row, text=self._t("cancel"),
+            bg=C["accent"], fg="white",
+            activebackground=C["accent_hover"], activeforeground="white",
+            relief="flat", bd=0, padx=14, pady=10,
+            font=("Segoe UI", 10, "bold"),
+            cursor="hand2",
+            command=self._cancel_download,
+        )
         self._btn_settings = self._make_sec_btn(row, "settings",     self._open_settings)
         self._btn_logs.pack(side="left",    padx=(0, 6))
         self._btn_updates.pack(side="left", padx=(0, 6))
@@ -392,7 +402,6 @@ class App:
             parent=self._root,
             settings=self._settings,
             translator=self._t,
-            on_save=self._apply_language,
         )
 
     def toggle_fullscreen(self) -> None:
@@ -587,6 +596,8 @@ class App:
             return
         self._open_logs()
         self._btn_download.configure(state="disabled", bg=C["accent_dark"])
+        self._btn_cancel.configure(state="normal", text=self._t("cancel"))
+        self._btn_cancel.pack(side="left", padx=(0, 6), after=self._btn_updates)
         self._progress.start(12)
 
         # Obtener args desde el FormatPanel (si hay análisis) o calidad simple
@@ -599,6 +610,11 @@ class App:
             save_dir=self._save_dir.get(),
         )
 
+    def _cancel_download(self) -> None:
+        self._btn_cancel.configure(state="disabled")
+        self._status.set(self._t("cancelling"))
+        self._downloader.cancel()
+
     def _on_download_line(self, text: str) -> None:
         line = text.strip().split("\n")[0]
         if line:
@@ -609,13 +625,18 @@ class App:
     def _on_download_done(self, success: bool) -> None:
         msg = self._t("done") if success else self._t("error_download")
         self._on_download_line(msg)
+        self._root.after(0, self._reset_download_ui)
 
-        def _reset():
-            self._btn_download.configure(state="normal", bg=C["accent"])
-            self._progress.stop()
-            self._status.set(self._t("status_ready"))
+    def _on_download_cancelled(self) -> None:
+        if self._log_win and self._log_win.winfo_exists():
+            self._root.after(0, self._log_win.write, self._t("download_cancelled"))
+        self._root.after(0, self._reset_download_ui)
 
-        self._root.after(0, _reset)
+    def _reset_download_ui(self) -> None:
+        self._btn_cancel.pack_forget()
+        self._btn_download.configure(state="normal", bg=C["accent"])
+        self._progress.stop()
+        self._status.set(self._t("status_ready"))
 
     # ── Actualizaciones (diálogos modernos) ───────────────────────────────────
     def _manual_update(self) -> None:
@@ -677,6 +698,7 @@ class App:
         self._btn_download.configure(text=self._t("download"))
         self._btn_logs.configure(text=self._t("logs"))
         self._btn_updates.configure(text=self._t("check_updates"))
+        self._btn_cancel.configure(text=self._t("cancel"))
         self._btn_settings.configure(text=self._t("settings"))
         self._btn_fullscreen.configure(text=self._t("fullscreen"))
         self._btn_minimize.configure(text=self._t("minimize"))

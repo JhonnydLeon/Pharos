@@ -10,6 +10,7 @@ Principios SOLID aplicados:
       widget de texto, llama a callbacks inyectados:
         on_line(text)   → recibe cada línea de salida de yt-dlp
         on_done(ok)     → señala si terminó bien (True) o con error (False)
+        on_cancelled()  → señala si la descarga fue cancelada por el usuario
       Así la UI puede conectar cualquier destino de log sin cambiar Downloader.
 """
 
@@ -17,7 +18,7 @@ import os
 import subprocess
 import sys
 import threading
-from typing import Callable
+from typing import Callable, Optional
 
 from pharos.constants import QUALITY_FLAGS
 
@@ -46,13 +47,20 @@ class Downloader:
         self,
         on_line: Callable[[str], None],
         on_done: Callable[[bool], None],
+        on_cancelled: Optional[Callable[[], None]] = None,
     ) -> None:
         self._on_line = on_line
         self._on_done = on_done
+        self._on_cancelled = on_cancelled
+        self._lock = threading.Lock()
+        self._process: Optional[subprocess.Popen] = None
+        self._cancelled = False
 
     # ── Interfaz pública ──────────────────────────────────────────────────────
     def start(self, url: str, quality_key: str, save_dir: str) -> None:
         """Lanza la descarga en un hilo demonio usando una clave de calidad."""
+        with self._lock:
+            self._cancelled = False
         thread = threading.Thread(
             target=self._run,
             args=(url, quality_key, save_dir),
@@ -62,6 +70,8 @@ class Downloader:
 
     def start_with_args(self, url: str, extra_args: list[str], save_dir: str) -> None:
         """Lanza la descarga con flags arbitrarios (para FormatPanel)."""
+        with self._lock:
+            self._cancelled = False
         thread = threading.Thread(
             target=self._run_with_args,
             args=(url, extra_args, save_dir),
@@ -69,7 +79,45 @@ class Downloader:
         )
         thread.start()
 
+    def cancel(self) -> None:
+        """Cancela la descarga en curso terminando yt-dlp y sus subprocesos."""
+        with self._lock:
+            self._cancelled = True
+            proc = self._process
+
+        if proc is not None and proc.poll() is None:
+            self._terminate_tree(proc)
+
     # ── Privado ───────────────────────────────────────────────────────────────
+    def _is_cancelled(self) -> bool:
+        with self._lock:
+            return self._cancelled
+
+    def _notify_cancelled(self) -> None:
+        if self._on_cancelled:
+            self._on_cancelled()
+        else:
+            self._on_done(False)
+
+    @staticmethod
+    def _terminate_tree(proc: subprocess.Popen) -> None:
+        """Termina el proceso y sus hijos (ej. ffmpeg lanzado por yt-dlp)."""
+        if os.name == "nt":
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    capture_output=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    timeout=5,
+                )
+                return
+            except Exception:
+                pass
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+
     def _run(self, url: str, quality_key: str, save_dir: str) -> None:
         base  = _base_dir()
         ytdlp = self._find_ytdlp(base)
@@ -93,22 +141,38 @@ class Downloader:
         self._on_line(f"> {' '.join(cmd)}\n")
         try:
             flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                creationflags=flags,
-            )
-            for line in process.stdout:
-                self._on_line(line)
+            with self._lock:
+                if self._cancelled:
+                    self._notify_cancelled()
+                    return
+                process = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=flags,
+                )
+                self._process = process
+
+            if process.stdout is not None:
+                for line in process.stdout:
+                    if self._is_cancelled():
+                        break
+                    self._on_line(line)
+
             process.wait()
-            self._on_done(process.returncode == 0)
+            if self._is_cancelled():
+                self._notify_cancelled()
+            else:
+                self._on_done(process.returncode == 0)
         except FileNotFoundError:
             self._on_line("\n⚠  yt-dlp no encontrado.\n")
             self._on_done(False)
+        finally:
+            with self._lock:
+                self._process = None
 
     @staticmethod
     def _find_ytdlp(base_dir: str) -> str:
@@ -137,4 +201,3 @@ class Downloader:
             cmd += ["--ffmpeg-location", base_dir]
         cmd.append(url)
         return cmd
-

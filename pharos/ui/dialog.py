@@ -8,6 +8,7 @@ FIX v1.1.1:
     está construida y visible (antes causaba freeze al buscar actualizaciones).
   - Se elimina transient() que conflictuaba con overrideredirect en Windows.
   - Se agrega -topmost y lift() para garantizar visibilidad.
+  - Centrado real usando withdraw() -> update_idletasks() -> geometry() -> deiconify().
 """
 
 import tkinter as tk
@@ -21,11 +22,12 @@ class PharosDialog(tk.Toplevel):
     Diálogo modal con estética Pharos (sin chrome de tkinter).
 
     El flujo correcto es:
-      1. Construir widgets  (_build)
-      2. Forzar render      (update)
-      3. Centrar            (_center)
-      4. Colocar encima     (lift / -topmost)
-      5. Capturar eventos   (grab_set / focus_force)
+      1. Ocultar temporalmente (withdraw)
+      2. Construir widgets   (_build)
+      3. Calcular tamaño y centrar (_center)
+      4. Mostrar y renderizar (deiconify / update)
+      5. Colocar encima      (lift / -topmost)
+      6. Capturar eventos    (grab_set / focus_force)
     """
 
     def __init__(
@@ -36,36 +38,46 @@ class PharosDialog(tk.Toplevel):
         submsg: str = "",
         buttons: Optional[list[tuple[str, Any]]] = None,
         icon: str = "",
+        title_in_header: bool = False,
     ) -> None:
         super().__init__(parent)
         self.result: Any = None
         self._buttons_cfg = buttons or [("OK", True)]
         self._drag_x = self._drag_y = 0
 
-        # Sin decoración del SO
+        # 1. Ocultar mientras se construye y posiciona para evitar parpadeo en (0, 0)
+        self.withdraw()
         self.overrideredirect(True)
         self.configure(bg=C["bg"])
         self.resizable(False, False)
 
-        # 1. Construir la UI primero
-        self._build(title, message, submsg, icon)
+        # 2. Construir la UI primero
+        self._build(title, message, submsg, icon, title_in_header)
 
-        # 2. Forzar que la ventana se renderice antes de medir/mover
-        self.update()
-
-        # 3. Centrar sobre el padre
+        # 3. Medir y centrar sobre el padre antes de mostrar
         self._center(parent)
 
-        # 4. Garantizar visibilidad
+        # 4. Mostrar ya centrada y renderizar
+        self.deiconify()
+        self.update()
+
+        # 5. Garantizar visibilidad
         self.lift()
         self.attributes("-topmost", True)
 
-        # 5. AHORA sí capturar eventos (en este orden)
+        # 6. AHORA sí capturar eventos (en este orden)
         self.grab_set()
         self.focus_force()
 
     # ── Construcción ──────────────────────────────────────────────────────────
-    def _build(self, title: str, message: str, submsg: str, icon: str) -> None:
+    def _build(
+        self,
+        title: str,
+        message: str,
+        submsg: str,
+        icon: str,
+        title_in_header: bool = False,
+    ) -> None:
         # Barra de título (roja, arrastrable)
         titlebar = tk.Frame(self, bg=C["accent"], height=38)
         titlebar.pack(fill="x")
@@ -73,17 +85,33 @@ class PharosDialog(tk.Toplevel):
         titlebar.bind("<ButtonPress-1>", self._drag_start)
         titlebar.bind("<B1-Motion>",     self._drag_move)
 
-        tk.Label(
-            titlebar, text=f"⚡ {APP_NAME}",
-            bg=C["accent"], fg="white",
-            font=("Segoe UI Black", 11, "bold"),
-        ).pack(side="left", padx=12, pady=6)
+        if title_in_header:
+            lbl_hdr = tk.Label(
+                titlebar, text=title,
+                bg=C["accent"], fg="white",
+                font=("Segoe UI", 11, "bold"),
+            )
+            lbl_hdr.pack(side="left", padx=14, pady=6)
+            lbl_hdr.bind("<ButtonPress-1>", self._drag_start)
+            lbl_hdr.bind("<B1-Motion>",     self._drag_move)
+        else:
+            lbl_app = tk.Label(
+                titlebar, text=f"⚡ {APP_NAME}",
+                bg=C["accent"], fg="white",
+                font=("Segoe UI Black", 11, "bold"),
+            )
+            lbl_app.pack(side="left", padx=12, pady=6)
+            lbl_app.bind("<ButtonPress-1>", self._drag_start)
+            lbl_app.bind("<B1-Motion>",     self._drag_move)
 
-        tk.Label(
-            titlebar, text=f"v{VERSION}",
-            bg=C["accent"], fg="#ffcccc",
-            font=("Segoe UI", 8),
-        ).pack(side="left")
+            lbl_ver = tk.Label(
+                titlebar, text=f"v{VERSION}",
+                bg=C["accent"], fg="#ffcccc",
+                font=("Segoe UI", 8),
+            )
+            lbl_ver.pack(side="left")
+            lbl_ver.bind("<ButtonPress-1>", self._drag_start)
+            lbl_ver.bind("<B1-Motion>",     self._drag_move)
 
         # Separador
         tk.Frame(self, bg=C["border"], height=1).pack(fill="x")
@@ -99,12 +127,13 @@ class PharosDialog(tk.Toplevel):
                 font=("Segoe UI", 30),
             ).pack(pady=(0, 10))
 
-        tk.Label(
-            body, text=title,
-            bg=C["bg"], fg=C["text"],
-            font=("Segoe UI", 13, "bold"),
-            wraplength=340, justify="center",
-        ).pack()
+        if not title_in_header:
+            tk.Label(
+                body, text=title,
+                bg=C["bg"], fg=C["text"],
+                font=("Segoe UI", 13, "bold"),
+                wraplength=340, justify="center",
+            ).pack()
 
         if message:
             tk.Label(
@@ -121,6 +150,8 @@ class PharosDialog(tk.Toplevel):
                 font=("Segoe UI", 9),
                 wraplength=340, justify="center",
             ).pack(pady=(4, 0))
+
+        self._build_extra(body)
 
         # Separador
         tk.Frame(self, bg=C["border"], height=1).pack(fill="x")
@@ -145,6 +176,9 @@ class PharosDialog(tk.Toplevel):
                 command=lambda v=value: self._close(v),
             ).pack(side="right", padx=(0 if i else 8, 8))
 
+    def _build_extra(self, body: tk.Frame) -> None:
+        """Hook para que subclases agreguen controles dentro del cuerpo."""
+
     # ── Arrastre ──────────────────────────────────────────────────────────────
     def _drag_start(self, event: tk.Event) -> None:
         self._drag_x = event.x
@@ -163,11 +197,17 @@ class PharosDialog(tk.Toplevel):
 
     # ── Centrado ──────────────────────────────────────────────────────────────
     def _center(self, parent: tk.Tk) -> None:
-        w = self.winfo_width()
-        h = self.winfo_height()
-        px = parent.winfo_x() + (parent.winfo_width()  - w) // 2
-        py = parent.winfo_y() + (parent.winfo_height() - h) // 2
-        self.geometry(f"+{max(px, 0)}+{max(py, 0)}")
+        self.update_idletasks()
+        w = self.winfo_reqwidth()
+        h = self.winfo_reqheight()
+        parent.update_idletasks()
+        if parent.winfo_viewable() and parent.winfo_width() > 1:
+            px = parent.winfo_x() + (parent.winfo_width()  - w) // 2
+            py = parent.winfo_y() + (parent.winfo_height() - h) // 2
+        else:
+            px = (self.winfo_screenwidth()  - w) // 2
+            py = (self.winfo_screenheight() - h) // 2
+        self.geometry(f"{w}x{h}+{max(px, 0)}+{max(py, 0)}")
 
 
 # ── Funciones de conveniencia ─────────────────────────────────────────────────

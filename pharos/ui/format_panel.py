@@ -186,7 +186,6 @@ class FormatPanel(tk.Frame):
             font=("Segoe UI", 9),
             padx=14, pady=7,
         )
-        self._seg_mode._frame = tk.Frame(self._frame_controls, bg=C["surface"])
         self._seg_mode.pack(anchor="w", pady=(0, 10))
 
         # Grid de controles opcionales
