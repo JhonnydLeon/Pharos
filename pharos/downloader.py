@@ -68,13 +68,20 @@ class Downloader:
         )
         thread.start()
 
-    def start_with_args(self, url: str, extra_args: list[str], save_dir: str) -> None:
-        """Lanza la descarga con flags arbitrarios (para FormatPanel)."""
+    def start_with_args(
+        self,
+        url: str,
+        extra_args: list[str],
+        save_dir: str,
+        fallback_args: Optional[list[str]] = None,
+        retry_msg: str = "\n⚠  La combinación exacta falló; reintentando con respaldo (-S)…\n",
+    ) -> None:
+        """Lanza la descarga con flags arbitrarios (para FormatPanel) y respaldo opcional."""
         with self._lock:
             self._cancelled = False
         thread = threading.Thread(
             target=self._run_with_args,
-            args=(url, extra_args, save_dir),
+            args=(url, extra_args, save_dir, fallback_args, retry_msg),
             daemon=True,
         )
         thread.start()
@@ -122,29 +129,53 @@ class Downloader:
         base  = _base_dir()
         ytdlp = self._find_ytdlp(base)
         cmd   = self._build_command(ytdlp, quality_key, save_dir, base, url)
-        self._execute(cmd)
+        ok = self._execute(cmd)
+        if self._is_cancelled():
+            self._notify_cancelled()
+        else:
+            self._on_done(ok)
 
-    def _run_with_args(self, url: str, extra_args: list[str], save_dir: str) -> None:
-        """Ejecuta yt-dlp con flags personalizados (desde FormatPanel)."""
-        base  = _base_dir()
+    def _run_with_args(
+        self,
+        url: str,
+        extra_args: list[str],
+        save_dir: str,
+        fallback_args: Optional[list[str]] = None,
+        retry_msg: str = "\n⚠  La combinación exacta falló; reintentando con respaldo (-S)…\n",
+    ) -> None:
+        """Ejecuta yt-dlp con flags personalizados y reintento opcional con -S."""
+        base = _base_dir()
         ytdlp = self._find_ytdlp(base)
-        cmd   = [ytdlp, *extra_args, "--newline", "--no-playlist",
-                 "-P", save_dir, "-o", "%(title)s.%(ext)s"]
-        ffmpeg_local = os.path.join(base, "ffmpeg.exe")
-        if os.path.exists(ffmpeg_local):
-            cmd += ["--ffmpeg-location", base]
-        cmd.append(url)
-        self._execute(cmd)
 
-    def _execute(self, cmd: list[str]) -> None:
-        """Ejecuta un comando y emite las líneas via callback."""
+        def _make_cmd(args: list[str]) -> list[str]:
+            cmd = [
+                ytdlp, *args, "--newline", "--no-playlist",
+                "-P", save_dir, "-o", "%(title)s.%(ext)s",
+            ]
+            ffmpeg_local = os.path.join(base, "ffmpeg.exe")
+            if os.path.exists(ffmpeg_local):
+                cmd += ["--ffmpeg-location", base]
+            cmd.append(url)
+            return cmd
+
+        ok = self._execute(_make_cmd(extra_args))
+        if not ok and not self._is_cancelled() and fallback_args and fallback_args != extra_args:
+            self._on_line(retry_msg)
+            ok = self._execute(_make_cmd(fallback_args))
+
+        if self._is_cancelled():
+            self._notify_cancelled()
+        else:
+            self._on_done(ok)
+
+    def _execute(self, cmd: list[str]) -> bool:
+        """Ejecuta un comando y emite las líneas via callback. Devuelve True si returncode==0."""
         self._on_line(f"> {' '.join(cmd)}\n")
         try:
             flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             with self._lock:
                 if self._cancelled:
-                    self._notify_cancelled()
-                    return
+                    return False
                 process = subprocess.Popen(
                     cmd,
                     stdout=subprocess.PIPE,
@@ -163,13 +194,10 @@ class Downloader:
                     self._on_line(line)
 
             process.wait()
-            if self._is_cancelled():
-                self._notify_cancelled()
-            else:
-                self._on_done(process.returncode == 0)
+            return (not self._is_cancelled()) and (process.returncode == 0)
         except FileNotFoundError:
             self._on_line("\n⚠  yt-dlp no encontrado.\n")
-            self._on_done(False)
+            return False
         finally:
             with self._lock:
                 self._process = None

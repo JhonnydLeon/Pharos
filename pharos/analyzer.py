@@ -154,8 +154,20 @@ class VideoAnalyzer:
             reverse=True,
         )
 
+        # Detectar idiomas marcados como doblados incluso en streams descartados (m3u8)
+        dubbed_langs: set[str] = set()
+        for f in raw_formats:
+            note = (f.get("format_note") or "").lower()
+            lang = f.get("language")
+            if lang and (
+                "dubbed" in note
+                or "translated" in note
+                or f.get("language_preference") == -1
+            ):
+                dubbed_langs.add(lang)
+
         # Idiomas
-        languages, lang_info = self._parse_languages(audio_fmts)
+        languages, lang_info = self._parse_languages(audio_fmts, dubbed_langs)
 
         # Duración
         duration = int(data.get("duration") or 0)
@@ -223,7 +235,9 @@ class VideoAnalyzer:
         )
 
     def _parse_languages(
-        self, audio_fmts: list[Format]
+        self,
+        audio_fmts: list[Format],
+        dubbed_langs: Optional[set[str]] = None,
     ) -> tuple[list[str], dict[str, LanguageInfo]]:
         """
         Agrupa formatos de audio por idioma, detecta original/doblado,
@@ -231,13 +245,15 @@ class VideoAnalyzer:
 
         También hace LOG de todos los campos de audio para diagnóstico.
         """
+        dubbed_langs = dubbed_langs or set()
         self._on_progress("\n── Formatos de audio (diagnóstico) ──────────────────\n")
         for f in audio_fmts:
             self._on_progress(
                 f"  format_id={f.format_id!r:20s} "
                 f"language={f.language!r:12s} "
                 f"format_note={f.format_note!r:25s} "
-                f"acodec={f.acodec!r}\n"
+                f"acodec={f.acodec!r} "
+                f"abr={f.abr!r}\n"
             )
         self._on_progress("─" * 55 + "\n\n")
 
@@ -251,7 +267,7 @@ class VideoAnalyzer:
                     code=code,
                     display="",           # se rellena abajo
                     is_original=False,
-                    is_dubbed=False,
+                    is_dubbed=code in dubbed_langs,
                     formats=[],
                     has_drc=False,
                 )
@@ -264,9 +280,16 @@ class VideoAnalyzer:
             if f.is_drc:
                 info.has_drc = True
 
-        # Si ningún idioma tiene "original" marcado explícitamente,
-        # asumir que el primero (sin "dubbed") es el original
-        if not any(v.is_original for v in lang_map.values()):
+        # Si hay un idioma explícitamente marcado como original, ningún otro es original
+        # y los demás idiomas (si no son el original) se consideran doblaje cuando hay múltiples
+        has_explicit_original = any(v.is_original for v in lang_map.values())
+        if has_explicit_original:
+            for code, info in lang_map.items():
+                if info.is_original:
+                    info.is_dubbed = False
+                elif len(lang_map) > 1:
+                    info.is_dubbed = True
+        else:
             for code, info in lang_map.items():
                 if not info.is_dubbed:
                     info.is_original = True

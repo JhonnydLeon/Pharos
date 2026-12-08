@@ -149,11 +149,12 @@ class App:
         lang_frame = tk.Frame(bar, bg=C["accent"])
         lang_frame.pack(side="right", padx=12)
 
-        tk.Label(
+        self._lbl_lang = tk.Label(
             lang_frame, text=self._t("language"),
             bg=C["accent"], fg="#ffcccc",
             font=("Segoe UI", 9),
-        ).pack(side="left", padx=(0, 4))
+        )
+        self._lbl_lang.pack(side="left", padx=(0, 4))
 
         display_names = list(LANGUAGE_NAMES.keys())   # ["Español","English",...]
         current_display = LANGUAGE_DISPLAY.get(self._t.language, "Español")
@@ -600,14 +601,16 @@ class App:
         self._btn_cancel.pack(side="left", padx=(0, 6), after=self._btn_updates)
         self._progress.start(12)
 
-        # Obtener args desde el FormatPanel (si hay análisis) o calidad simple
-        extra_args = self._format_panel.get_download_args()
+        # Obtener args exactos + respaldo desde el FormatPanel
+        extra_args, fallback_args = self._format_panel.get_download_plan()
 
         # Construir el comando directamente con los args del panel
         self._downloader.start_with_args(
             url=url,
             extra_args=extra_args,
             save_dir=self._save_dir.get(),
+            fallback_args=fallback_args,
+            retry_msg=self._t("retrying_fallback"),
         )
 
     def _cancel_download(self) -> None:
@@ -706,6 +709,7 @@ class App:
         self._format_panel.refresh_language(self._t)
         # Combobox idioma de la topbar: actualizar label pero no cambiar selección
         from pharos.i18n import LANGUAGE_DISPLAY
+        self._lbl_lang.configure(text=self._t("language"))
         self._cb_lang["values"] = list(LANGUAGE_NAMES.keys())
         self._lang_var.set(LANGUAGE_DISPLAY.get(self._t.language, "Español"))
         self._draw_placeholder()

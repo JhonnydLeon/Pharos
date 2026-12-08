@@ -78,6 +78,7 @@ LANG_DISPLAY: dict[str, str] = {
     "id":      "Bahasa Indonesia",
     "th":      "ภาษาไทย",
     "vi":      "Tiếng Việt",
+    "unknown": "Predeterminado",
 }
 
 
@@ -189,6 +190,15 @@ class Format:
     @property
     def fps_int(self) -> Optional[int]:
         return round(self.fps) if self.fps else None
+
+    @property
+    def abr_int(self) -> Optional[int]:
+        val = self.abr or self.tbr
+        return round(val) if val else None
+
+    @property
+    def dynamic_range_label(self) -> str:
+        return self.dynamic_range if self.is_hdr and self.dynamic_range else "SDR"
 
 
 @dataclass
