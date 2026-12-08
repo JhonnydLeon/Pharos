@@ -1,7 +1,7 @@
 # ⚡ Pharos – Video Downloader
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-red?style=flat-square"/>
+  <img src="https://img.shields.io/badge/version-1.3.0-red?style=flat-square"/>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue?style=flat-square"/>
   <img src="https://img.shields.io/badge/platform-Windows-lightgrey?style=flat-square"/>
   <img src="https://img.shields.io/badge/powered%20by-yt--dlp%20%2B%20ffmpeg-orange?style=flat-square"/>
