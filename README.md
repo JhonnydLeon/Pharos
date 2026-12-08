@@ -1,3 +1,4 @@
+
 # ⚡ Pharos – Video Downloader
 
 <p align="center">
@@ -35,8 +36,8 @@ Pega el link, elige la calidad y descarga — sin comandos.
 
 
 
-<img width="1920" height="1080" alt="main" src="https://github.com/user-attachments/assets/106b8367-40d4-4c5e-b81a-efee3b940876" />
 
+<img width="1920" height="1080" alt="Screenshot (102)" src="https://github.com/user-attachments/assets/29dcbc79-21a1-4974-93f7-dfe252530a4e" />
 
 
 
