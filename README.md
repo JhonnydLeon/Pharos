@@ -1,5 +1,14 @@
 
-# ⚡ Pharos – Video Downloader
+<p align="center">
+  <img src="assets/logo/logo.png" alt="Pharos Logo" width="150"/>
+</p>
+
+<h1 align="center">Pharos</h1>
+
+<p align="center">
+  <b>Interfaz gráfica moderna para descargar videos y audio usando <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> y <a href="https://ffmpeg.org/">ffmpeg</a>.</b><br>
+  Pega el link, elige la calidad o formato y descarga — sin comandos.
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-1.3.0-red?style=flat-square"/>
@@ -9,8 +18,14 @@
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square"/>
 </p>
 
-**Pharos** es una interfaz gráfica moderna para descargar videos y audio usando [yt-dlp](https://github.com/yt-dlp/yt-dlp) y [ffmpeg](https://ffmpeg.org/).  
-Pega el link, elige la calidad y descarga — sin comandos.
+<p align="center">
+  <a href="#-características">Características</a> •
+  <a href="#-interfaz">Interfaz</a> •
+  <a href="#-estructura-del-proyecto">Estructura</a> •
+  <a href="#-instalación">Instalación</a> •
+  <a href="#-crear-ejecutable-exe">Crear .exe</a> •
+  <a href="#-licencia">Licencia</a>
+</p>
 
 ---
 
@@ -129,7 +144,7 @@ la ruta del directorio o carpeta es: `\Pharos`
 
 ```bash
 pip install pyinstaller
-python -m PyInstaller --onefile --noconsole main.py --name Pharos
+python -m PyInstaller --onefile --noconsole --icon=assets\logo\logo.ico main.py --name Pharos
 ```
 
 El ejecutable quedará en `dist\Pharos.exe`.
