@@ -29,7 +29,7 @@
 
 ---
 
-## ✨ Características
+## Características
 
 | Función | Descripción |
 |---|---|
